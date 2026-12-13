@@ -35,6 +35,9 @@ namespace StageTourEnhanced
         public static readonly Dictionary<string, Entry> ById = new();
         private static ConfigEntry<string> _folders;
         public static ConfigEntry<bool> Enabled;
+        public static ConfigEntry<bool> GenreFilter;
+        /// The extra genre every custom song gets, so the song list's genre filter can show only custom songs.
+        public const string CustomGenre = "Custom Songs";
 
         public static bool IsCustom(string id) => id != null && id.StartsWith(IdPrefix, StringComparison.Ordinal) && ById.ContainsKey(id);
 
@@ -44,6 +47,8 @@ namespace StageTourEnhanced
             _folders = config.Bind("Songs", "Folders", defaultFolder,
                 "Folders to scan for custom songs (.sng files, Clone Hero song folders or Rock Band CON packages). Separate multiple folders with ';'.");
             Enabled = config.Bind("Songs", "Enabled", true, "Show custom songs in the song list (takes effect after a restart).");
+            GenreFilter = config.Bind("Songs", "CustomGenreFilter", true,
+                "Add a \"" + CustomGenre + "\" entry to the song list's genre filter that shows only custom songs (takes effect after a restart).");
             Directory.CreateDirectory(defaultFolder);
 
             Scan();
@@ -305,6 +310,12 @@ namespace StageTourEnhanced
                         node.ToJsonString(); // throws here, not later for the whole list, if the entry can't be written
                         songs[id] = node;
                         if (genres != null && !genres.ContainsKey(g)) genres[g] = new JsonArray();
+                        if (GenreFilter.Value && !string.Equals(g, CustomGenre, StringComparison.OrdinalIgnoreCase))
+                        {
+                            // A second genre: the genre filter lists it, and toggling it shows the custom songs only.
+                            node["Song"]!["Genre"]!.AsArray().Add(CustomGenre);
+                            if (genres != null && !genres.ContainsKey(CustomGenre)) genres[CustomGenre] = new JsonArray();
+                        }
                         added++;
                     }
                     catch (Exception ex)

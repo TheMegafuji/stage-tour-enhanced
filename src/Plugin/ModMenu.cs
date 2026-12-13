@@ -103,6 +103,7 @@ namespace StageTourEnhanced
             b.Header("Custom Songs");
             b.Toggle("Show Custom Songs (restart to apply)", () => CustomSongs.Enabled.Value, v => { CustomSongs.Enabled.Value = v; Plugin.Cfg.Save(); });
             b.Toggle("CUSTOM Tag In The Song List", () => CustomSongTag.Enabled.Value, v => { CustomSongTag.Enabled.Value = v; Plugin.Cfg.Save(); });
+            b.Toggle("\"Custom Songs\" In The Genre Filter (restart to apply)", () => CustomSongs.GenreFilter.Value, v => { CustomSongs.GenreFilter.Value = v; Plugin.Cfg.Save(); });
 
             b.Header("Audio");
             foreach (var bus in Audio.AudioOptions.Buses)
