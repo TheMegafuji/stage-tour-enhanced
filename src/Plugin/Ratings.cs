@@ -7,6 +7,8 @@ using StageTourEnhanced.Charts;
 
 namespace StageTourEnhanced
 {
+    /// Difficulty ratings for custom songs, on the game's 0-15 scale (see Charts.IntensityRadar for how the game
+    /// computes them and what is approximated here).
     internal static class Ratings
     {
         private static readonly string[] DiffNames = { "Easy", "Medium", "Hard", "Expert" };
@@ -43,22 +45,27 @@ namespace StageTourEnhanced
                 if (notes.Count > 1)
                 {
                     double secs = Math.Max(1, (notes[^1].End - notes[0].Start) / 1e6);
-                    double density = notes.Count / secs;
-                    double peak = PeakPerSecond(notes.Select(n => n.Start).ToList());
                     var pitched = notes.Where(n => !n.Talkie && n.Pitch > 0).Select(n => n.Pitch).ToList();
                     double range = pitched.Count > 1 ? pitched.Max() - pitched.Min() : 0;
                     double jumps = pitched.Count > 1 ? pitched.Zip(pitched.Skip(1), (a, b) => Math.Abs(a - b)).Average() : 0;
                     double talkie = notes.Count(n => n.Talkie) / (double)notes.Count;
                     double sung = notes.Sum(n => (n.End - n.Start) / 1e6) / secs;
-                    double rating = Math.Min(10, Scale(density) * 0.5 + Math.Min(10, range / 2.4) * 0.3 + Math.Min(10, jumps) * 0.2 + 1);
+                    // Official vocal ratings are set by hand: five categories on 0-15, the rating their average.
+                    var start = notes.Select(n => n.Start).ToList();
+                    double vDensity = Math.Min(15, IntensityRadar.Density(start) * 1.6);
+                    double vPeak = Math.Min(15, IntensityRadar.Peak(start) * 1.3);
+                    double vPitch = Math.Min(15, range / 2.0 + jumps * 0.5);
+                    double vBreath = Math.Min(15, sung * 14);
+                    double vTalkie = Math.Min(15, 3 + talkie * 12);
+                    double rating = (vDensity + vPeak + vPitch + vBreath + vTalkie) / 5;
                     root["Vocals"] = new JsonObject
                     {
-                        ["Rating"] = Round(rating),
-                        ["Density"] = Round(Scale(density)),
-                        ["Peak"] = Round(Scale(peak)),
-                        ["Pitch"] = Round(Math.Min(10, range / 2.4)),
-                        ["Breath"] = Round(Math.Min(10, sung * 10)),
-                        ["Talkie"] = Round(talkie * 10),
+                        ["Rating"] = Math.Round(rating, 1),
+                        ["Density"] = Round(vDensity),
+                        ["Peak"] = Round(vPeak),
+                        ["Pitch"] = Round(vPitch),
+                        ["Breath"] = Round(vBreath),
+                        ["Talkie"] = Round(vTalkie),
                     };
                     bandParts.Add(rating);
                 }
@@ -78,64 +85,36 @@ namespace StageTourEnhanced
             var group = new JsonObject();
             for (int d = 0; d < 4; d++)
             {
-                var notes = part.Diffs[d];
-                if (notes.Count < 2) continue;
-                double secs = Math.Max(1, (notes[^1].Micros - notes[0].Micros) / 1e6);
-                double density = notes.Count / secs;
-                double peak = PeakPerSecond(notes.Select(n => n.Micros).ToList());
-                double strum = notes.Count(n => n.Style == GameBits.StyleStrum) / secs;
-                double taps = notes.Count(n => n.Style != GameBits.StyleStrum) / secs;
-                double chords = notes.Count(n => BitOperations.PopCount(n.Mask) > 1) / (double)notes.Count;
-                double rating = Scale(density * 0.55 + peak * 0.25 + taps * 0.3) + chords * 1.5;
+                if (part.Diffs[d].Count < 2) continue;
+                var r = IntensityRadar.Guitar(part.Diffs[d]);
                 group[DiffNames[d]] = new JsonObject
                 {
-                    ["Rating"] = Round(Math.Min(7, rating)),
-                    ["Density"] = Round(Scale(density)),
-                    ["Peak"] = Round(Scale(peak)),
-                    ["Strumming"] = Round(Scale(strum)),
-                    ["Tapping"] = Round(Scale(taps * 2)),
-                    ["Chording"] = Round(Math.Min(7, chords * 7)),
+                    ["Rating"] = Round(r.Rating),
+                    ["Density"] = Round(r.Density),
+                    ["Peak"] = Round(r.Peak),
+                    ["Strumming"] = Round(r.C3),
+                    ["Tapping"] = Round(r.C4),
+                    ["Chording"] = Round(r.C5),
                 };
             }
             return group;
         }
 
+        /// Pads: Expert only, like the official songs (the game shows the same rating for every pad difficulty).
         private static JsonObject Pad(FretPartOut part)
         {
             var group = new JsonObject();
-            for (int d = 0; d < 4; d++)
+            if (part.Diffs[3].Count < 2) return group;
+            var r = IntensityRadar.Pad(part.Diffs[3]);
+            group["Expert"] = new JsonObject
             {
-                var notes = part.Diffs[d];
-                if (notes.Count < 2) continue;
-                double secs = Math.Max(1, (notes[^1].Micros - notes[0].Micros) / 1e6);
-                double density = notes.Count / secs;
-                var times = notes.Select(n => n.Micros).ToList();
-                double peak = PeakPerSecond(times);
-                double chords = notes.Count(n => BitOperations.PopCount(n.Mask) > 1) / (double)notes.Count;
-                double sustains = notes.Count(n => n.Sustains.Count > 0) / (double)notes.Count;
-                // Rhythm: how uneven the gaps between notes are (syncopation is harder to read).
-                double rhythm = 0;
-                if (notes.Count > 2)
-                {
-                    var gaps = times.Zip(times.Skip(1), (a, b) => (double)(b - a)).Where(g => g > 0).ToList();
-                    if (gaps.Count > 1)
-                    {
-                        double mean = gaps.Average();
-                        double sd = Math.Sqrt(gaps.Sum(g => (g - mean) * (g - mean)) / gaps.Count);
-                        rhythm = Math.Min(7, sd / Math.Max(1, mean) * 4);
-                    }
-                }
-                double rating = Scale(density * 0.6 + peak * 0.3) + chords * 1.2 + rhythm * 0.1;
-                group[DiffNames[d]] = new JsonObject
-                {
-                    ["Rating"] = Round(Math.Min(7, rating)),
-                    ["Density"] = Round(Scale(density)),
-                    ["Peak"] = Round(Scale(peak)),
-                    ["Sustains"] = Round(Math.Min(7, sustains * 7)),
-                    ["Chords"] = Round(Math.Min(7, chords * 7)),
-                    ["Rhythms"] = Round(rhythm),
-                };
-            }
+                ["Rating"] = Round(r.Rating),
+                ["Density"] = Round(r.Density),
+                ["Peak"] = Round(r.Peak),
+                ["Sustains"] = Round(r.C3),
+                ["Chords"] = Round(r.C4),
+                ["Rhythms"] = Round(r.C5),
+            };
             return group;
         }
 
@@ -144,39 +123,21 @@ namespace StageTourEnhanced
             var group = new JsonObject();
             for (int d = 0; d < 4; d++)
             {
-                var notes = part.Diffs[d];
-                if (notes.Count < 2) continue;
-                double secs = Math.Max(1, (notes[^1].Micros - notes[0].Micros) / 1e6);
-                double hits = notes.Sum(n => BitOperations.PopCount((uint)n.Lanes));
-                double density = hits / secs;
-                double peak = PeakPerSecond(notes.Select(n => n.Micros).ToList());
-                double kicks = notes.Count(n => (n.Lanes & GameBits.Kick) != 0) / secs;
-                double rating = Scale(density * 0.4 + peak * 0.35 + kicks * 0.25);
+                if (part.Diffs[d].Count < 2) continue;
+                var r = IntensityRadar.Drums(part.Diffs[d], part.Fills.Count);
                 group[DiffNames[d]] = new JsonObject
                 {
-                    ["Rating"] = Round(Math.Min(7, rating)),
-                    ["Density"] = Round(Scale(density * 0.6)),
-                    ["Peak"] = Round(Scale(peak)),
-                    ["Beat"] = Round(Scale(density * 0.4)),
-                    ["Fills"] = Round(Math.Min(7, part.Fills.Count * 0.5)),
-                    ["Kicks"] = Round(Scale(kicks * 1.5)),
+                    ["Rating"] = Round(r.Rating),
+                    ["Density"] = Round(r.Density),
+                    ["Peak"] = Round(r.Peak),
+                    ["Beat"] = Round(r.C3),
+                    ["Fills"] = Round(r.C4),
+                    ["Kicks"] = Round(r.C5),
                 };
             }
             return group;
         }
 
-        private static double PeakPerSecond(List<long> times)
-        {
-            int best = 0, j = 0;
-            for (int i = 0; i < times.Count; i++)
-            {
-                while (times[i] - times[j] > 2_000_000) j++;
-                best = Math.Max(best, i - j + 1);
-            }
-            return best / 2.0;
-        }
-
-        private static double Scale(double nps) => Math.Clamp(7 * (1 - Math.Exp(-nps / 6.0)), 0, 7);
         private static double Round(double v) => Math.Round(v, 2);
     }
 }

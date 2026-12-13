@@ -158,7 +158,7 @@ namespace StageTourEnhanced
         /// Results of reading each song's chart, so unchanged songs load instantly next launch.
         private sealed class SongCache
         {
-            private const int Version = 3; // 3: arcade charts and their ratings
+            private const int Version = 4; // 3: arcade charts and their ratings; 4: ratings on the game's 0-15 scale
             private readonly System.Collections.Concurrent.ConcurrentDictionary<string, JsonObject> _items = new();
             private bool _dirty;
             private static string FilePath => Path.Combine(Plugin.DataDir, "song-cache.json");
