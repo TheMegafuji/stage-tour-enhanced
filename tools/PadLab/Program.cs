@@ -81,6 +81,9 @@ static class Program
         byte left = lanes == 5 ? (byte)7 : (byte)3, right = lanes == 5 ? (byte)28 : (byte)12;
         int Only(byte m) => (m & left & right) != 0 ? 0 : (m & left) != 0 ? 1 : 2; // 0 shared, 1 left only, 2 right only
         int badChords = 0, sameThumb = 0, repeats = 0, fast = 0;
+        // Yellow use (5 lanes): chords holding yellow, share of single notes on yellow, the longest fast run of yellows,
+        // and swings (fast A-B-A on two lanes of different thumbs), the official charts' other way to play fast notes.
+        int chordCount = 0, yellowChords = 0, singles = 0, yellows = 0, yellowRun = 0, longestYellow = 0, swings = 0;
         long minGap = long.MaxValue;
         for (int i = 0; i < notes.Count; i++)
         {
@@ -90,6 +93,19 @@ static class Program
                 byte lo = (byte)(n.Mask & -n.Mask), hi = (byte)(n.Mask & ~lo);
                 bool split = ((lo & left) != 0 && (hi & right) != 0) || ((lo & right) != 0 && (hi & left) != 0);
                 if (!split) badChords++;
+            }
+            if (BitOperations.PopCount(n.Mask) >= 2) chordCount++;
+            if (lanes == 5 && BitOperations.PopCount(n.Mask) >= 2 && (n.Mask & 4) != 0) yellowChords++;
+            if (BitOperations.PopCount(n.Mask) == 1)
+            {
+                singles++;
+                bool y = lanes == 5 && n.Mask == 4;
+                if (y) yellows++;
+                bool fastY = y && i > 0 && notes[i - 1].Mask == 4 && n.Micros - notes[i - 1].Micros < FastGap[d];
+                yellowRun = y ? (fastY ? yellowRun + 1 : 1) : 0;
+                longestYellow = Math.Max(longestYellow, yellowRun);
+                if (i >= 2 && notes[i - 2].Mask == n.Mask && notes[i - 1].Mask != n.Mask && BitOperations.PopCount(notes[i - 1].Mask) == 1
+                    && n.Micros - notes[i - 2].Micros < 2 * FastGap[d] && Only(n.Mask) != Only(notes[i - 1].Mask)) swings++;
             }
             if (i == 0) continue;
             var p = notes[i - 1];
@@ -101,6 +117,7 @@ static class Program
             int a = Only(p.Mask), b = Only(n.Mask);
             if (a != 0 && a == b) { sameThumb++; if (p.Mask == n.Mask) repeats++; }
         }
-        return $"notes={notes.Count,4} fast={fast,4} sameThumbFast={sameThumb,4} (repeats {repeats,3}) badChords={badChords,3} minGap={(minGap == long.MaxValue ? 0 : minGap / 1000),3}ms";
+        return $"notes={notes.Count,4} fast={fast,4} sameThumbFast={sameThumb,4} (repeats {repeats,3}) badChords={badChords,3} minGap={(minGap == long.MaxValue ? 0 : minGap / 1000),3}ms" +
+               (lanes == 5 ? $" chords={chordCount,3} yellowChords={yellowChords,3} yellow={100 * yellows / Math.Max(1, singles),2}% longestYellow={longestYellow,2} swings={swings,3}" : "");
     }
 }
